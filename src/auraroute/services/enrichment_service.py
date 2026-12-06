@@ -1,6 +1,6 @@
 import json
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from pydantic import BaseModel, Field
 
 from auraroute.core.config import get_settings
@@ -67,7 +67,6 @@ def enrich_restaurant_candidate(payload: EnrichmentRequest) -> EnrichmentResult:
     if not settings.gemini_api_key:
         return _heuristic_fallback(payload)
 
-    client = genai.Client(api_key=settings.gemini_api_key)
     prompt = f"""
 Analyze this specific, already-identified travel food stop for AuraRoute.
 Do NOT invent a different restaurant or alter its town/state.
@@ -81,17 +80,21 @@ Overture ID: {payload.overture_id or "None"}
 Context Notes: {payload.context_notes or "None provided"}
 """
 
-    response = client.models.generate_content(
-        model=settings.gemini_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.2,
-            response_mime_type="application/json",
-            response_schema=_GeminiEnrichmentPayload,
-        ),
-    )
+    try:
+        client = genai.Client(api_key=settings.gemini_api_key)
+        response = client.models.generate_content(
+            model=settings.gemini_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                temperature=0.2,
+                response_mime_type="application/json",
+                response_schema=_GeminiEnrichmentPayload,
+            ),
+        )
+        parsed = _GeminiEnrichmentPayload.model_validate(json.loads(response.text))
+    except errors.APIError:
+        return _heuristic_fallback(payload)
 
-    parsed = _GeminiEnrichmentPayload.model_validate(json.loads(response.text))
     return EnrichmentResult(
         name=payload.name.strip(),
         town_name=payload.town_name.strip() if payload.town_name else None,

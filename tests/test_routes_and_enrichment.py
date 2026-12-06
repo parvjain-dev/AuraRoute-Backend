@@ -1,11 +1,15 @@
 from fastapi.testclient import TestClient
+import pytest
 
+from auraroute.core.config import get_settings
 from auraroute.main import app
 
 client = TestClient(app)
 
 
-def test_enrichment_fallback_endpoint() -> None:
+def test_enrichment_fallback_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "gemini_api_key", None)
+
     response = client.post(
         "/api/v1/enrichment/analyze",
         json={
@@ -18,6 +22,7 @@ def test_enrichment_fallback_endpoint() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "Maddur Highway Tiffin Point"
+    assert body["source_mode"] == "heuristic_fallback"
     assert "pure_veg" in body["uniqueness_tags"]
     assert 1.0 <= body["llm_score"] <= 5.0
 
